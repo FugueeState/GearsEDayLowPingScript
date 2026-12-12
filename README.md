@@ -65,3 +65,4 @@ off again.
 - Only UDP is blocked, and only for the game's executable.
 - Remove everything with:
   `Get-NetFirewallRule -Group 'Gears EU Steering' | Remove-NetFirewallRule`
+- This script was mostly vibe coded by Claude. I write PowerShell for a living so I did check the actual contents of this script for inaccuracies.
