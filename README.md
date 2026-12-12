@@ -1,13 +1,15 @@
 # gears.ps1 – steer Gears of War: E-Day away from far-away Azure regions
 
-The game has no region picker or ping display. This script measures latency to a list of Azure
+Gears E-Day has no region picker or ping display. This script measures latency to a list of Azure
 regions and blocks the slow ones, for the game's own process only, using Windows Firewall.
-Fast (nearby) regions stay open, so matchmaking is more likely to put you on a close server.
+Fast (nearby) regions stay open, so matchmaking will only put you on servers that are within 50ms of your location.
+This works for Social, Ranked and Horde matchmaking! The game might take a few seconds longer to get to the start menu, this is normal.
+Anyone in your squad will also benefit from this. (Since you're the host.)
 
 ## Requirements
 
-- Windows 10/11, PowerShell 5.1 or 7
-- E-Day installed through the Xbox app / Game Pass
+- Windows 10/11, PowerShell 7 (tested on 7.6.11)
+- E-Day installed through the Xbox PC App
 - Administrator rights (the script asks for them itself via a UAC prompt)
 
 ## Usage

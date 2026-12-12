@@ -59,9 +59,7 @@ $alwaysAllow      = @()         # e.g. 'westeurope','northeurope' (never blocked
 $alwaysBlock      = @()         # e.g. 'eastus2' (always blocked)
 $size             = 500         # max prefixes per firewall rule
 $group            = 'Gears EU Steering'
-$contentOverride  = ''          # optional manual path to the game's Content folder
 $tempDir          = Join-Path $env:TEMP 'gears-azure-tags'
-$cacheFile        = Join-Path $tempDir 'game-exe.txt'
 $exeRel           = 'FairlightConcept\Binaries\WinGDK\GoWEDay.exe'
 
 if ($Off) { Disable-NetFirewallRule -Group $group -ErrorAction SilentlyContinue; "Rules disabled"; return }
@@ -199,20 +197,7 @@ function Get-GamingRootFolders {
 }
 
 function Find-EDayContentDir {
-  # 0) Manual override
-  if ($contentOverride -and (Test-Path (Join-Path $contentOverride $exeRel))) { return $contentOverride }
-
-  # 1) Game currently running: its own path is always the real one
-  $p = Get-Process GoWEDay -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($p -and $p.Path) { return (Resolve-Path (Join-Path (Split-Path $p.Path) '..\..\..')).Path }
-
-  # 2) Path learned from a previous launch
-  if (Test-Path $cacheFile) {
-    $known = (Get-Content $cacheFile -Raw).Trim()
-    if ($known -and (Test-Path $known)) { return (Resolve-Path (Join-Path (Split-Path $known) '..\..\..')).Path }
-  }
-
-  # 3) Xbox games folders from .GamingRoot: find the folder that contains GoWEDay.exe
+  # Xbox games folders from .GamingRoot: find the folder that contains GoWEDay.exe
   foreach ($root in (Get-GamingRootFolders | Select-Object -Unique)) {
     foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
       $c = Join-Path $dir.FullName 'Content'
@@ -220,7 +205,7 @@ function Find-EDayContentDir {
     }
   }
 
-  # 4) Last resort: "Gears of War*" at a drive root or one level below it
+  # Last resort: "Gears of War*" at a drive root or one level below it
   foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[A-Z]:\\$' })) {
     $hits = @(Get-ChildItem $d.Root -Directory -ErrorAction SilentlyContinue |
               ForEach-Object { Get-ChildItem $_.FullName -Directory -Filter 'Gears of War*' -ErrorAction SilentlyContinue })
@@ -279,6 +264,7 @@ if ($needBuild) {
       } catch {
         Write-Warning "Failed on '$name': $($_.Exception.Message)"
         Write-Warning "If this says 'cannot find the file', run 'netsh advfirewall reset' and reboot."
+        Write-Warning "This will reset your firewall rules, so be sure to back them up first!"
         return
       }
     }
@@ -293,7 +279,7 @@ if (-not (Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {
 # --- Launch the game with the rules on, turn them off afterwards ---
 try {
   Enable-NetFirewallRule -Group $group
-  "Rules ON. Launching game..."
+  "Firewall rules have been enabled. Launching game..."
   Start-Process -FilePath $launcher -WorkingDirectory (Split-Path $launcher)
 
   # The launcher exits early, so wait for the real game process
@@ -309,12 +295,12 @@ try {
         Write-Warning "The correct path is saved; close the game and run this script again to rebuild the rules."
       }
       New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-      Set-Content -Path $cacheFile -Value $p.Path     # learned path for future runs
     }
     $p | Wait-Process
   } else { Write-Warning "Game process not seen within 3 minutes." }
 }
 finally {
   Disable-NetFirewallRule -Group $group
-  "Rules OFF."
+  "Firewall rules have been disabled."
+  Start-Sleep -Seconds 5
 }
