@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Blocks UDP traffic from Gears of War: E-Day to selected Azure regions that are slower than a latency limit.
 
@@ -49,7 +49,7 @@ if (-not $isAdmin -and -not $TestOnly) {
   return
 }
 
-$ScriptVersion = [version]'1.0.1'     # bump this on every commit you want users to receive
+$ScriptVersion = [version]'1.0.2'     # bump this on every commit you want users to receive
 $UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'   # raw file URL
 
 # --- Update check (compares $ScriptVersion with the one in the repo) ---
