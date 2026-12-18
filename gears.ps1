@@ -4,13 +4,13 @@ Blocks UDP traffic from Gears of War: E-Day to selected Azure regions that are s
 
 .DESCRIPTION
 Measures TCP connect latency to each region in $regions (storage endpoint, falling back to the
-Azure AI gateway) and blocks those at or above $maxPingMs for GoWEDay.exe (firewall group
-"Gears EU Steering"). Region IP ranges come from the newest Azure Service Tags JSON, downloaded
-to a temp folder when the rules are built. Rules are created disabled, enabled just before
-launch, and disabled again when the game exits. They are rebuilt only when the set of blocked
-regions or the game location changes. The game's real install folder is found automatically
-(running process, learned path, .GamingRoot files, name scan). If not started as administrator,
-the script relaunches itself elevated (UAC prompt).
+Azure AI gateway) and blocks those at or above $maxPingMs (firewall group "Gears EU Steering").
+Region IP ranges come from the newest Azure Service Tags JSON, downloaded to a temp folder when
+the rules are built. Rules are created disabled, enabled just before launch, and disabled again
+when the game exits. They are rebuilt only when the set of blocked regions, the rule settings or
+the game location change. The game's install folder is found automatically (running process,
+.GamingRoot files, name scan). If not started as administrator, the script relaunches itself
+elevated (UAC prompt). It also checks the GitHub repo for a newer version.
 
 .PARAMETER Rebuild
 Deletes and recreates all rules.
@@ -20,6 +20,12 @@ Disables the rules and exits without launching the game.
 
 .PARAMETER TestOnly
 Measures the regions and prints the table, then exits without changing anything.
+
+.PARAMETER SkipUpdateCheck
+Don't look for a newer version of this script.
+
+.PARAMETER AutoUpdate
+Install a newer version without asking.
 
 .EXAMPLE
 .\gears.ps1 -TestOnly
@@ -32,8 +38,13 @@ Measures, rebuilds rules if the blocked set changed, then launches the game.
 param(
   [switch]$Rebuild,
   [switch]$Off,
-  [switch]$TestOnly
+  [switch]$TestOnly,
+  [switch]$SkipUpdateCheck,
+  [switch]$AutoUpdate
 )
+
+$ScriptVersion = [version]'1.0.3'     # bump this on every commit you want users to receive
+$UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'
 
 # --- Self-elevate if not running as administrator (not needed for -TestOnly) ---
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -41,19 +52,18 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $isAdmin -and -not $TestOnly) {
   if (-not $PSCommandPath) { throw "Save this as a .ps1 file and run it from there so it can restart itself as admin." }
   $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-NoExit','-File',"`"$PSCommandPath`"")
-  if ($Rebuild) { $argList += '-Rebuild' }
-  if ($Off)     { $argList += '-Off' }
+  if ($Rebuild)         { $argList += '-Rebuild' }
+  if ($Off)             { $argList += '-Off' }
+  if ($SkipUpdateCheck) { $argList += '-SkipUpdateCheck' }
+  if ($AutoUpdate)      { $argList += '-AutoUpdate' }
   $hostExe = (Get-Process -Id $PID).Path
   try { Start-Process -FilePath $hostExe -ArgumentList $argList -Verb RunAs -ErrorAction Stop }
   catch { Write-Warning "Elevation was cancelled or failed: $($_.Exception.Message)" }
   return
 }
 
-$ScriptVersion = [version]'1.0.2'     # bump this on every commit you want users to receive
-$UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'   # raw file URL
-
 # --- Update check (compares $ScriptVersion with the one in the repo) ---
-if ($PSCommandPath -and $UpdateUrl) {
+if (-not $SkipUpdateCheck -and $PSCommandPath -and $UpdateUrl) {
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $remote = (Invoke-WebRequest -UseBasicParsing -Uri $UpdateUrl -TimeoutSec 5).Content
@@ -89,6 +99,8 @@ $timeoutMs        = 1500        # per-round connect timeout
 $blockUnreachable = $true       # block regions that never answered
 $alwaysAllow      = @()         # e.g. 'westeurope','northeurope' (never blocked, whatever the ping)
 $alwaysBlock      = @()         # e.g. 'eastus2' (always blocked)
+$scopeToProgram   = $false      # $true = rules only apply to GoWEDay.exe (did not block reliably); $false = all apps while enabled
+$ruleProtocol     = 'UDP'       # 'Any' to also block TCP
 $size             = 500         # max prefixes per firewall rule
 $group            = 'Gears EU Steering'
 $tempDir          = Join-Path $env:TEMP 'gears-azure-tags'
@@ -208,7 +220,7 @@ $blocked = @($report | Where-Object Action -like 'BLOCK*' | ForEach-Object Regio
 if ($TestOnly) { return }
 if (-not $blocked) { throw "Nothing would be blocked. Lower `$maxPingMs or check the table above." }
 
-# --- Locate the game's real install folder ---
+# --- Locate the game's install folder ---
 # Xbox install folders, read from the hidden .GamingRoot file on each drive
 function Get-GamingRootFolders {
   foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[A-Z]:\\$' })) {
@@ -229,6 +241,10 @@ function Get-GamingRootFolders {
 }
 
 function Find-EDayContentDir {
+  # Game currently running: its own path is always the real one
+  $p = Get-Process GoWEDay -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($p -and $p.Path) { return (Resolve-Path (Join-Path (Split-Path $p.Path) '..\..\..')).Path }
+
   # Xbox games folders from .GamingRoot: find the folder that contains GoWEDay.exe
   foreach ($root in (Get-GamingRootFolders | Select-Object -Unique)) {
     foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
@@ -250,7 +266,7 @@ function Find-EDayContentDir {
 }
 
 $contentDir = Find-EDayContentDir
-if (-not $contentDir) { throw "Couldn't find the game. Start it once and run this script again (it learns the path), or set `$contentOverride." }
+if (-not $contentDir) { throw "Couldn't find the game. Make sure it is installed through the Xbox app, or start it and run this script again." }
 
 $launcher = Join-Path $contentDir 'start_protected_game.exe'
 $gameExe  = Join-Path $contentDir $exeRel
@@ -261,9 +277,9 @@ if (-not $gameExe)              { throw "GoWEDay.exe not found under $contentDir
 if (-not (Test-Path $launcher)) { throw "Launcher not found: $launcher" }
 "Game found in: $contentDir"
 
-# --- Rebuild if: no rules, -Rebuild, game moved, or the blocked set changed ---
+# --- Rebuild if: no rules, -Rebuild, game moved (when scoped), or the blocked set / rule settings changed ---
 $sha  = [Security.Cryptography.SHA256]::Create()
-$hash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((($blocked | Sort-Object) -join ',')))) -replace '-', '').Substring(0, 16)
+$hash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((($blocked | Sort-Object) -join ',') + "|$scopeToProgram|$ruleProtocol"))) -replace '-', '').Substring(0, 16)
 $sig  = "gears-sig:$hash"
 
 $existing  = Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
@@ -271,8 +287,8 @@ $needBuild = $Rebuild -or -not $existing
 if (-not $needBuild) {
   $oldProgram = $existing | Get-NetFirewallApplicationFilter | Select-Object -First 1 -ExpandProperty Program
   $oldSig     = $existing | Select-Object -First 1 -ExpandProperty Description
-  if     ($oldProgram -ne $gameExe) { "Game location changed. Rebuilding."; $needBuild = $true }
-  elseif ($oldSig -ne $sig)         { "Blocked region set changed. Rebuilding."; $needBuild = $true }
+  if     ($scopeToProgram -and $oldProgram -ne $gameExe) { "Game location changed. Rebuilding."; $needBuild = $true }
+  elseif ($oldSig -ne $sig)                              { "Blocked regions or rule settings changed. Rebuilding."; $needBuild = $true }
 }
 
 if ($needBuild) {
@@ -290,9 +306,13 @@ if ($needBuild) {
       $chunk = $ips[$i..([Math]::Min($i + $size, $ips.Count) - 1)]
       $name  = "Block $r UDP $([int]($i/$size)+1)"
       try {
-        New-NetFirewallRule -DisplayName $name -Group $group -Direction Outbound -Action Block `
-          -Protocol UDP -RemoteAddress $chunk -Description $sig `
-          -Enabled False -ErrorAction Stop | Out-Null
+        $ruleArgs = @{
+          DisplayName = $name; Group = $group; Direction = 'Outbound'; Action = 'Block'
+          Protocol = $ruleProtocol; RemoteAddress = $chunk; Description = $sig
+          Enabled = 'False'; ErrorAction = 'Stop'
+        }
+        if ($scopeToProgram) { $ruleArgs.Program = $gameExe }
+        New-NetFirewallRule @ruleArgs | Out-Null
       } catch {
         Write-Warning "Failed on '$name': $($_.Exception.Message)"
         Write-Warning "If this says 'cannot find the file', run 'netsh advfirewall reset' and reboot."
@@ -311,7 +331,9 @@ if (-not (Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {
 # --- Launch the game with the rules on, turn them off afterwards ---
 try {
   Enable-NetFirewallRule -Group $group
-  "Firewall rules have been enabled. Launching game..."
+  $on  = @(Get-NetFirewallRule -Group $group | Where-Object Enabled -eq 'True').Count
+  $all = @(Get-NetFirewallRule -Group $group).Count
+  "Firewall rules enabled ($on of $all). Launching game..."
   Start-Process -FilePath $launcher -WorkingDirectory (Split-Path $launcher)
 
   # The launcher exits early, so wait for the real game process
@@ -321,12 +343,9 @@ try {
     $p = Get-Process GoWEDay -ErrorAction SilentlyContinue
   }
   if ($p) {
-    if ($p.Path) {
-      if ($p.Path -ne $gameExe) {
-        Write-Warning "The running game is at '$($p.Path)', but the rules were built for '$gameExe'."
-        Write-Warning "The correct path is saved; close the game and run this script again to rebuild the rules."
-      }
-      New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+    if ($scopeToProgram -and $p.Path -and $p.Path -ne $gameExe) {
+      Write-Warning "The running game is at '$($p.Path)', but the rules were built for '$gameExe'."
+      Write-Warning "Close the game and run this script again to rebuild the rules."
     }
     $p | Wait-Process
   } else { Write-Warning "Game process not seen within 3 minutes." }
