@@ -49,6 +49,38 @@ if (-not $isAdmin -and -not $TestOnly) {
   return
 }
 
+$ScriptVersion = [version]'1.0.1'     # bump this on every commit you want users to receive
+$UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'   # raw file URL
+
+# --- Update check (compares $ScriptVersion with the one in the repo) ---
+if ($PSCommandPath -and $UpdateUrl) {
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $remote = (Invoke-WebRequest -UseBasicParsing -Uri $UpdateUrl -TimeoutSec 5).Content
+    $m = [regex]::Match($remote, "\`$ScriptVersion\s*=\s*\[version\]'([\d.]+)'")
+    if ($m.Success -and [version]$m.Groups[1].Value -gt $ScriptVersion) {
+      $newVer = [version]$m.Groups[1].Value
+      Write-Host "A new version is available: v$newVer (you have v$ScriptVersion)." -ForegroundColor Yellow
+
+      # refuse to install anything that doesn't even parse
+      $errs = $null
+      [void][Management.Automation.Language.Parser]::ParseInput($remote, [ref]$null, [ref]$errs)
+      if ($errs) { throw "Downloaded script has syntax errors, not updating." }
+
+      if ($AutoUpdate -or ((Read-Host "Update now? [Y/n]") -match '^(y|yes|)$')) {
+        Copy-Item $PSCommandPath "$PSCommandPath.bak" -Force
+        [IO.File]::WriteAllText($PSCommandPath, $remote, (New-Object Text.UTF8Encoding $true))
+        Write-Host "Updated. Previous version saved as $PSCommandPath.bak. Restarting..." -ForegroundColor Green
+        $fwd = foreach ($k in $PSBoundParameters.Keys) { "-$k" }
+        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @fwd -SkipUpdateCheck
+        return
+      }
+    }
+  } catch {
+    Write-Warning "Update check skipped: $($_.Exception.Message)"
+  }
+}
+
 # --- Settings ---
 $regions = 'southcentralus','centralus','northcentralus','westus','westus2','eastus','eastus2','southeastasia','westeurope','northeurope'
 $maxPingMs        = 50          # regions at or above this are blocked
@@ -259,7 +291,7 @@ if ($needBuild) {
       $name  = "Block $r UDP $([int]($i/$size)+1)"
       try {
         New-NetFirewallRule -DisplayName $name -Group $group -Direction Outbound -Action Block `
-          -Protocol UDP -Program $gameExe -RemoteAddress $chunk -Description $sig `
+          -Protocol UDP -RemoteAddress $chunk -Description $sig `
           -Enabled False -ErrorAction Stop | Out-Null
       } catch {
         Write-Warning "Failed on '$name': $($_.Exception.Message)"
