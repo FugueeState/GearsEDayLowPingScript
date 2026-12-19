@@ -4,7 +4,7 @@ Blocks UDP traffic from Gears of War: E-Day to selected Azure regions that are s
 
 .DESCRIPTION
 Measures TCP connect latency to each region in $regions (storage endpoint, falling back to the
-Azure AI gateway) and blocks those at or above $maxPingMs (firewall group "Gears EU Steering").
+Azure AI gateway) and blocks those at or above $maxPingMs (firewall group "Gears Local Region Steering").
 Region IP ranges come from the newest Azure Service Tags JSON, downloaded to a temp folder when
 the rules are built. Rules are created disabled, enabled just before launch, and disabled again
 when the game exits. They are rebuilt only when the set of blocked regions, the rule settings or
@@ -43,7 +43,7 @@ param(
   [switch]$AutoUpdate
 )
 
-$ScriptVersion = [version]'1.0.4'     # bump this on every commit you want users to receive
+$ScriptVersion = [version]'1.0.5'     # bump this on every commit you want users to receive
 $UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'
 
 # --- Self-elevate if not running as administrator (not needed for -TestOnly) ---
@@ -102,7 +102,7 @@ $alwaysBlock      = @()         # e.g. 'eastus2' (always blocked)
 $scopeToProgram   = $false      # $true = rules only apply to GoWEDay.exe (did not block reliably); $false = all apps while enabled
 $ruleProtocol     = 'UDP'       # 'Any' to also block TCP
 $size             = 500         # max prefixes per firewall rule
-$group            = 'Gears EU Steering'
+$group            = 'Gears Local Region Steering'
 $tempDir          = Join-Path $env:TEMP 'gears-azure-tags'
 $exeRel           = 'FairlightConcept\Binaries\WinGDK\GoWEDay.exe'
 
@@ -298,6 +298,9 @@ if ($needBuild) {
   $j = Get-Content $file.FullName -Raw | ConvertFrom-Json
 
   Get-NetFirewallRule -DisplayName 'Block * UDP*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+  ## Remove old rules if they still exist.
+  Get-NetFirewallRule -Group 'Gears EU Steering' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 
   foreach ($r in $blocked) {
