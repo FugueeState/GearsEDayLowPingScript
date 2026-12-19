@@ -43,7 +43,7 @@ param(
   [switch]$AutoUpdate
 )
 
-$ScriptVersion = [version]'1.0.3'     # bump this on every commit you want users to receive
+$ScriptVersion = [version]'1.0.4'     # bump this on every commit you want users to receive
 $UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'
 
 # --- Self-elevate if not running as administrator (not needed for -TestOnly) ---
@@ -121,7 +121,7 @@ function Get-TagFile([bool]$Fresh) {
     $dest = Join-Path $tempDir ([IO.Path]::GetFileName($m.Value))
     Invoke-WebRequest -UseBasicParsing -Uri $m.Value -OutFile $dest
     $new = Get-Item $dest
-    "Downloaded: $($new.Name)" | Write-Host
+    Write-Host "Downloaded: $($new.Name)" -ForegroundColor Cyan
     Get-ChildItem $tempDir -Filter '*.json' | Where-Object FullName -ne $new.FullName | Remove-Item -Force -ErrorAction SilentlyContinue
     return $new
   } catch {
@@ -206,16 +206,17 @@ if ($missing) {
 $report = foreach ($r in $allRegions) {
   $ms = if ($lat.ContainsKey($r)) { $lat[$r] } else { $null }
   $action =
-    if     ($alwaysAllow -contains $r) { 'allow (forced)' }
-    elseif ($alwaysBlock -contains $r) { 'BLOCK (forced)' }
+    if     ($alwaysAllow -contains $r) { 'ALLOW (FORCED)' }
+    elseif ($alwaysBlock -contains $r) { 'BLOCK (FORCED)' }
     elseif ($null -eq $ms)             { if ($blockUnreachable) { 'BLOCK (no reply)' } else { 'allow (no reply)' } }
     elseif ($ms -ge $maxPingMs)        { 'BLOCK' }
-    else                               { 'allow' }
+    else                               { 'ALLOW' }
   [pscustomobject]@{ Region = $r; Ms = $ms; Action = $action }
 }
 $report | Sort-Object @{ e = { if ($null -eq $_.Ms) { 99999 } else { $_.Ms } } } | Format-Table -AutoSize
 $blocked = @($report | Where-Object Action -like 'BLOCK*' | ForEach-Object Region)
-"Allowed: $($allRegions.Count - $blocked.Count)   Blocked: $($blocked.Count)"
+Write-Host "Allowed: $($allRegions.Count - $blocked.Count)" -ForegroundColor Green -NoNewline
+Write-Host "   Blocked: $($blocked.Count)" -ForegroundColor Red
 
 if ($TestOnly) { return }
 if (-not $blocked) { throw "Nothing would be blocked. Lower `$maxPingMs or check the table above." }
@@ -275,7 +276,7 @@ if (-not (Test-Path $gameExe)) {
 }
 if (-not $gameExe)              { throw "GoWEDay.exe not found under $contentDir" }
 if (-not (Test-Path $launcher)) { throw "Launcher not found: $launcher" }
-"Game found in: $contentDir"
+Write-Host "Game found in: $contentDir" -ForegroundColor Yellow
 
 # --- Rebuild if: no rules, -Rebuild, game moved (when scoped), or the blocked set / rule settings changed ---
 $sha  = [Security.Cryptography.SHA256]::Create()
@@ -333,7 +334,7 @@ try {
   Enable-NetFirewallRule -Group $group
   $on  = @(Get-NetFirewallRule -Group $group | Where-Object Enabled -eq 'True').Count
   $all = @(Get-NetFirewallRule -Group $group).Count
-  "Firewall rules enabled ($on of $all). Launching game..."
+  Write-Host "Firewall rules have been enabled ($on of $all). Launching game..." -ForegroundColor Green
   Start-Process -FilePath $launcher -WorkingDirectory (Split-Path $launcher)
 
   # The launcher exits early, so wait for the real game process
@@ -352,6 +353,6 @@ try {
 }
 finally {
   Disable-NetFirewallRule -Group $group
-  "Firewall rules have been disabled."
-  Start-Sleep -Seconds 5
+  Write-Host "Firewall rules have been disabled." -ForegroundColor Green
+  Start-Sleep -Seconds 3
 }
