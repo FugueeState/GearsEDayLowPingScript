@@ -43,7 +43,7 @@ param(
   [switch]$AutoUpdate
 )
 
-$ScriptVersion = [version]'1.0.5'     # bump this on every commit you want users to receive
+$ScriptVersion = [version]'1.0.6'     # bump this on every commit you want users to receive
 $UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'
 
 # --- Self-elevate if not running as administrator (not needed for -TestOnly) ---
@@ -193,7 +193,7 @@ if ($unknown) {
 }
 if (-not $allRegions) { throw "None of the configured regions exist in the Azure JSON." }
 
-"Measuring $($allRegions.Count) regions (limit: $maxPingMs ms)..."
+Write-Host "Measuring $($allRegions.Count) regions (limit: $maxPingMs ms)..." -ForegroundColor Cyan
 $blobMap = @{}; foreach ($r in $allRegions) { $blobMap[$r] = "s8$r.blob.core.windows.net" }
 $lat = Measure-Hosts $blobMap
 $missing = @($allRegions | Where-Object { -not $lat.ContainsKey($_) })
@@ -325,7 +325,7 @@ if ($needBuild) {
       }
     }
   }
-  "Rules built: $((Get-NetFirewallRule -Group $group).Count) for $($blocked.Count) regions"
+  Write-Host "Rules built: $((Get-NetFirewallRule -Group $group).Count) for $($blocked.Count) regions" -ForegroundColor Green
 }
 
 if (-not (Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {
