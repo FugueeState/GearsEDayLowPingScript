@@ -43,7 +43,7 @@ param(
   [switch]$AutoUpdate
 )
 
-$ScriptVersion = [version]'1.0.6'     # bump this on every commit you want users to receive
+$ScriptVersion = [version]'1.0.6'
 $UpdateUrl     = 'https://raw.githubusercontent.com/FugueeState/GearsEDayLowPingScript/refs/heads/main/gears.ps1'
 
 # --- Self-elevate if not running as administrator (not needed for -TestOnly) ---
